@@ -1,0 +1,741 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Carbon Neutrality — SPA</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>tailwind.config = { darkMode: 'class' }</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mqtt@5/dist/mqtt.min.js"></script>
+  <style>
+    body {
+      font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial;
+    }
+    
+    /* Enhanced smooth scrolling */
+    html {
+      scroll-behavior: smooth;
+      scroll-padding-top: 80px;
+    }
+    
+    * {
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+    
+    /* Smooth transitions for all interactive elements */
+    button, a, input, select {
+      transition: all 0.2s ease-in-out;
+    }
+    
+    /* Optimize scroll performance */
+    body {
+      overflow-x: hidden;
+      overflow-y: auto;
+    }
+    
+    /* Better input range styling */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 6px;
+      border-radius: 3px;
+      background: #e5e7eb;
+      outline: none;
+    }
+    
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #10b981;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.2);
+      box-shadow: 0 0 0 8px rgba(16, 185, 129, 0.1);
+    }
+    
+    input[type="range"]::-moz-range-thumb {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #10b981;
+      cursor: pointer;
+      border: none;
+      transition: all 0.2s ease;
+    }
+    
+    input[type="range"]::-moz-range-thumb:hover {
+      transform: scale(1.2);
+      box-shadow: 0 0 0 8px rgba(16, 185, 129, 0.1);
+    }
+    
+    /* Smooth section transitions */
+    section {
+      scroll-margin-top: 80px;
+    }
+    
+    /* Loading animation */
+    @keyframes fadeIn {
+      from {
+        opacity: 0;
+        transform: translateY(10px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+    
+    .animate-fade-in {
+      animation: fadeIn 0.5s ease-out;
+    }
+    
+    /* Chart container constraints */
+    canvas {
+      max-height: 300px !important;
+      width: 100% !important;
+    }
+    
+    #mini-forecast {
+      max-height: 120px !important;
+    }
+    
+    #dashboard-forecast {
+      max-height: 120px !important;
+    }
+    
+    #fp-chart {
+      max-height: 200px !important;
+    }
+    
+    #t-chart {
+      max-height: 220px !important;
+    }
+    
+    /* ========== Real-Time CO2 Monitor Styles ========== */
+    
+    /* Status Indicator */
+    .status-indicator {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      display: inline-block;
+      position: relative;
+    }
+    
+    .status-indicator.connected {
+      background-color: #10b981;
+      animation: pulse-green 2s infinite;
+    }
+    
+    .status-indicator.connecting {
+      background-color: #fbbf24;
+      animation: pulse-yellow 1s infinite;
+    }
+    
+    .status-indicator.disconnected {
+      background-color: #ef4444;
+    }
+    
+    @keyframes pulse-green {
+      0%, 100% {
+        opacity: 1;
+        box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
+      }
+      50% {
+        opacity: 0.8;
+        box-shadow: 0 0 0 6px rgba(16, 185, 129, 0);
+      }
+    }
+    
+    @keyframes pulse-yellow {
+      0%, 100% {
+        opacity: 1;
+      }
+      50% {
+        opacity: 0.5;
+      }
+    }
+    
+    /* CO2 Chart */
+    #co2-chart {
+      max-height: 300px !important;
+    }
+    
+    /* Ensure chart containers don't overflow */
+    canvas:not([height]) {
+      height: auto !important;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100 antialiased">
+
+  <div id="auth-status" class="fixed inset-0 flex items-center justify-center bg-white dark:bg-gray-900 text-gray-700 dark:text-gray-200 text-sm" style="display:none;">
+    <div id="auth-status-message" class="px-4 py-3 rounded-lg shadow bg-gray-100 dark:bg-gray-800">Checking authentication...</div>
+  </div>
+
+  <div id="main-app" style="display:block;">
+
+  <header class="sticky top-0 z-40 bg-white/70 dark:bg-gray-900/70 backdrop-blur-md border-b border-gray-200 dark:border-gray-800">
+    <div class="max-w-6xl mx-auto px-4 md:px-6 lg:px-8">
+      <div class="flex items-center justify-between h-16">
+        <div class="flex items-center gap-4">
+          <a href="#" class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-green-500 to-blue-500 flex items-center justify-center shadow-md text-white font-bold">CN</div>
+            <div class="hidden sm:block">
+              <div class="text-lg font-semibold">Carbon Neutrality</div>
+              <div class="text-xs text-gray-500 dark:text-gray-400">Measure · Plan · Act</div>
+            </div>
+          </a>
+        </div>
+
+        <nav class="hidden md:flex items-center gap-6 text-sm">
+          <a href="#dashboard" class="nav-link">Dashboard</a>
+          <a href="#calculator" class="nav-link">Footprint</a>
+          <a href="#travel" class="nav-link">Travel Planner</a>
+          <a href="#insights" class="nav-link">Insights</a>
+          <a href="#about" class="nav-link">About</a>
+        </nav>
+
+        <div class="flex items-center gap-3">
+          <button id="theme-toggle" class="p-2 rounded-lg bg-gray-100 dark:bg-gray-800 hover:ring-2 hover:ring-green-300">
+            <svg id="icon-sun" class="w-5 h-5 hidden" fill="currentColor" viewBox="0 0 20 20"><path d="M10 3a1 1 0 011 1v1a1 1 0 11-2 0V4a1 1 0 011-1zM4.22 5.47a1 1 0 011.42 0L6.64 6.47a1 1 0 11-1.42 1.42L4.22 6.9a1 1 0 010-1.42z"></path></svg>
+            <svg id="icon-moon" class="w-5 h-5 hidden" fill="currentColor" viewBox="0 0 20 20"><path d="M17.293 13.293A8 8 0 016.707 2.707 8 8 0 1017.293 13.293z"></path></svg>
+          </button>
+          <a href="#calculator" class="hidden sm:inline-block bg-green-600 text-white px-3 py-2 rounded-md text-sm font-medium hover:bg-green-700">Start</a>
+          <button id="logout-btn" class="px-3 py-2 rounded-md text-sm font-medium bg-gray-200 text-gray-800 hover:bg-gray-300 dark:bg-gray-700 dark:text-gray-100 dark:hover:bg-gray-600">Logout</button>
+          <button id="mobile-open" class="md:hidden p-2 rounded-md bg-gray-100 dark:bg-gray-800">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <section id="home" class="relative overflow-hidden">
+    <div class="max-w-6xl mx-auto px-4 py-12 md:py-20">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 items-center">
+        <div>
+          <h1 class="text-3xl md:text-5xl font-extrabold leading-tight">Carbon Neutrality — <span class="text-green-600">Measure</span> · <span class="text-blue-500">Plan</span> · <span class="text-gray-700 dark:text-gray-100">Act</span></h1>
+          <p class="mt-4 text-gray-600 dark:text-gray-300 max-w-xl">Interactive tools for estimating your current footprint, planning low-carbon trips, and forecasting future emissions — designed for demos, reports, and real-world decision-making.</p>
+          <div class="mt-6 flex gap-3">
+            <a href="#calculator" class="bg-green-600 text-white px-4 py-2 rounded-lg shadow hover:bg-green-700">Calculate Footprint</a>
+            <a href="#travel" class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 px-4 py-2 rounded-lg shadow hover:bg-gray-50">Plan a Trip</a>
+          </div>
+          <div class="mt-6 grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+            <div class="p-3 bg-white dark:bg-gray-800 rounded-lg shadow-sm border"><div class="text-xs text-gray-400">Avg India / yr</div><div class="font-bold">~2 t CO₂e</div></div>
+            <div class="p-3 bg-white dark:bg-gray-800 rounded-lg shadow-sm border"><div class="text-xs text-gray-400">Demo Ready</div><div class="font-bold">IoT + ML</div></div>
+            <div class="p-3 bg-white dark:bg-gray-800 rounded-lg shadow-sm border"><div class="text-xs text-gray-400">Forecast</div><div class="font-bold">Monthly</div></div>
+            <div class="p-3 bg-white dark:bg-gray-800 rounded-lg shadow-sm border"><div class="text-xs text-gray-400">Export</div><div class="font-bold">PDF / CSV</div></div>
+          </div>
+        </div>
+
+        <div class="relative">
+          <div class="rounded-2xl p-6 bg-gradient-to-br from-white to-green-50 dark:from-gray-800 dark:to-gray-900 shadow-lg border">
+            <h3 class="text-lg font-semibold">Quick Snapshot</h3>
+            <div class="mt-4 grid grid-cols-2 gap-4">
+              <div class="p-4 bg-white dark:bg-gray-800 rounded-lg border">
+                <div class="text-xs text-gray-400">Live CO₂</div>
+                <div id="quick-co2-value" class="text-2xl font-bold mt-2">...</div>
+                <div id="quick-co2-status" class="text-xs mt-1">Loading...</div>
+              </div>
+              <div class="p-4 bg-white dark:bg-gray-800 rounded-lg border">
+                <div class="text-xs text-gray-400">Your Plan</div>
+                <div class="text-2xl font-bold mt-2" id="quick-trip-count">0 legs</div>
+                <div class="text-xs text-gray-400 mt-1">Add a trip to begin</div>
+              </div>
+              <div class="col-span-2 mt-2">
+                <canvas id="mini-forecast" height="120"></canvas>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <main class="max-w-6xl mx-auto px-4 space-y-12 pb-16">
+
+    <section id="dashboard" class="pt-6">
+      <div class="bg-white dark:bg-gray-800 rounded-2xl p-6 shadow">
+        <div class="flex flex-wrap items-center justify-between gap-4">
+          <h2 class="text-xl font-semibold">AQI & Emissions Dashboard</h2>
+          <div class="flex items-center gap-2">
+            <input id="aqi-city-input" type="text" placeholder="Enter city name" class="px-3 py-1.5 border rounded-lg bg-gray-50 dark:bg-gray-700 dark:border-gray-600 focus:ring-2 focus:ring-green-500 outline-none text-sm">
+            <button id="aqi-search" class="bg-green-600 text-white px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-green-700 disabled:bg-gray-400">Search</button>
+          </div>
+        </div>
+
+        <div class="mt-6 grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div id="aqi-card" class="p-4 rounded-lg bg-white dark:bg-gray-900 border shadow-sm flex flex-col justify-between">
+            <div>
+              <div class="text-xs text-gray-400">AQI (Air Quality Index)</div>
+              <div class="mt-2 flex items-center gap-4">
+                <div id="aqi-value-container" class="w-24 h-24 rounded-full bg-gray-300 flex items-center justify-center text-white text-3xl font-bold flex-shrink-0">...</div>
+                <div class="flex-grow">
+                  <div id="aqi-city" class="font-semibold text-lg">Loading...</div>
+                  <div id="aqi-timestamp" class="text-xs text-gray-500">...</div>
+                  <div class="mt-1 text-sm text-gray-600 dark:text-gray-300">Dominant: <span id="aqi-dominant" class="font-semibold">...</span></div>
+                </div>
+              </div>
+            </div>
+            <div class="mt-4">
+              <button id="show-pollutants" class="text-sm text-green-600 hover:underline">Details</button>
+              <div id="pollutant-details" class="mt-3 hidden">
+              </div>
+            </div>
+          </div>
+
+          <div class="p-4 rounded-lg bg-white dark:bg-gray-900 border shadow-sm">
+            <div class="text-xs text-gray-400">Live CO₂</div>
+            <div id="live-co2-value" class="mt-2 text-3xl font-bold">...</div>
+            <div class="text-sm text-gray-500 mt-1">Industrial sensor (simulated)</div>
+            <div class="mt-3">
+              <div class="text-xs text-gray-400">Status</div>
+              <div id="live-co2-status" class="font-medium">Loading...</div>
+            </div>
+          </div>
+
+          <div class="p-4 rounded-lg bg-white dark:bg-gray-900 border shadow-sm">
+            <div class="text-xs text-gray-400">Monthly Forecast</div>
+            <canvas id="dashboard-forecast" height="120"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== REAL-TIME CO2 MONITORING SECTION ==================== -->
+    <section id="real-time-monitor" class="pt-6">
+      <div class="bg-white dark:bg-gray-800 rounded-2xl p-6 shadow">
+        <!-- Section Header -->
+        <div class="flex flex-wrap items-center justify-between gap-4 mb-6">
+          <div>
+            <h2 class="text-2xl font-bold text-gray-800 dark:text-gray-100">
+              🌱 Live CO₂ Monitoring
+            </h2>
+            <p class="text-sm text-gray-600 dark:text-gray-400 mt-1">
+              Real-time sensor data via MQTT
+            </p>
+          </div>
+          <!-- Connection Status -->
+          <div class="flex items-center gap-2 px-4 py-2 rounded-full bg-gray-100 dark:bg-gray-700">
+            <span id="status-indicator" class="status-indicator disconnected"></span>
+            <span id="status-text" class="text-sm font-medium text-gray-700 dark:text-gray-300">Connecting...</span>
+          </div>
+        </div>
+
+        <!-- Stats Grid -->
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+          <!-- Current CO2 Card -->
+          <div class="col-span-1 md:col-span-2 bg-gradient-to-br from-green-50 to-blue-50 dark:from-gray-700 dark:to-gray-600 rounded-xl p-6 border-2 border-green-200 dark:border-green-700">
+            <div class="text-sm font-medium text-gray-600 dark:text-gray-300 mb-2">Current CO₂ Level</div>
+            <div class="flex items-baseline gap-3">
+              <div id="co2-value" class="text-5xl font-bold text-green-600 dark:text-green-400">
+                --
+              </div>
+              <div class="text-2xl font-medium text-gray-500 dark:text-gray-400">ppm</div>
+            </div>
+            <div class="mt-3 flex items-center justify-between">
+              <div id="co2-quality" class="text-lg font-semibold">
+                🟡 Waiting for data...
+              </div>
+              <div class="text-xs text-gray-500 dark:text-gray-400" id="last-update">
+                Never
+              </div>
+            </div>
+          </div>
+
+          <!-- Min Value Card -->
+          <div class="bg-white dark:bg-gray-700 rounded-xl p-4 shadow-sm border border-gray-200 dark:border-gray-600">
+            <div class="text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Today's Minimum</div>
+            <div class="text-2xl font-bold text-blue-600 dark:text-blue-400">
+              <span id="min-value">--</span> <span class="text-sm font-normal">ppm</span>
+            </div>
+            <div class="mt-1 text-xs text-gray-500 dark:text-gray-400">Lowest recorded</div>
+          </div>
+
+          <!-- Max Value Card -->
+          <div class="bg-white dark:bg-gray-700 rounded-xl p-4 shadow-sm border border-gray-200 dark:border-gray-600">
+            <div class="text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Today's Maximum</div>
+            <div class="text-2xl font-bold text-red-600 dark:text-red-400">
+              <span id="max-value">--</span> <span class="text-sm font-normal">ppm</span>
+            </div>
+            <div class="mt-1 text-xs text-gray-500 dark:text-gray-400">Highest recorded</div>
+          </div>
+        </div>
+
+        <!-- Chart and Info Grid -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <!-- Trend Chart -->
+          <div class="lg:col-span-2 bg-white dark:bg-gray-700 rounded-xl p-6 shadow-sm border border-gray-200 dark:border-gray-600">
+            <div class="flex items-center justify-between mb-4">
+              <h3 class="text-lg font-semibold text-gray-800 dark:text-gray-100">CO₂ Trend</h3>
+              <div class="text-xs text-gray-500 dark:text-gray-400">Last 50 readings</div>
+            </div>
+            <div class="relative" style="height: 300px;">
+              <canvas id="co2-chart"></canvas>
+            </div>
+          </div>
+
+          <!-- Statistics and Sensor Info -->
+          <div class="space-y-4">
+            <!-- Average Card -->
+            <div class="bg-white dark:bg-gray-700 rounded-xl p-4 shadow-sm border border-gray-200 dark:border-gray-600">
+              <div class="text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Session Average</div>
+              <div class="text-3xl font-bold text-purple-600 dark:text-purple-400">
+                <span id="avg-value">--</span> <span class="text-sm font-normal">ppm</span>
+              </div>
+              <div class="mt-2 text-xs text-gray-500 dark:text-gray-400">Mean CO₂ level</div>
+            </div>
+
+            <!-- Sensor Info Card -->
+            <div class="bg-gradient-to-br from-gray-50 to-gray-100 dark:from-gray-700 dark:to-gray-600 rounded-xl p-4 border border-gray-200 dark:border-gray-600">
+              <div class="text-xs font-medium text-gray-500 dark:text-gray-400 mb-3">Sensor Information</div>
+              <div class="space-y-2 text-sm">
+                <div class="flex justify-between">
+                  <span class="text-gray-600 dark:text-gray-300">Type:</span>
+                  <span id="sensor-type" class="font-medium text-gray-800 dark:text-gray-100">MH-Z19</span>
+                </div>
+                <div class="flex justify-between">
+                  <span class="text-gray-600 dark:text-gray-300">Status:</span>
+                  <span id="sensor-status" class="font-medium text-gray-800 dark:text-gray-100" id="co2-status">Initializing...</span>
+                </div>
+                <div class="flex justify-between">
+                  <span class="text-gray-600 dark:text-gray-300">Protocol:</span>
+                  <span class="font-medium text-gray-800 dark:text-gray-100">MQTT/WebSocket</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- CO2 Level Guide -->
+            <div class="bg-white dark:bg-gray-700 rounded-xl p-4 shadow-sm border border-gray-200 dark:border-gray-600">
+              <div class="text-xs font-medium text-gray-500 dark:text-gray-400 mb-3">CO₂ Level Guide</div>
+              <div class="space-y-2 text-xs">
+                <div class="flex items-center gap-2">
+                  <span class="w-3 h-3 rounded-full bg-green-500"></span>
+                  <span class="text-gray-600 dark:text-gray-300">400-600: Excellent</span>
+                </div>
+                <div class="flex items-center gap-2">
+                  <span class="w-3 h-3 rounded-full bg-yellow-500"></span>
+                  <span class="text-gray-600 dark:text-gray-300">600-1000: Good</span>
+                </div>
+                <div class="flex items-center gap-2">
+                  <span class="w-3 h-3 rounded-full bg-orange-500"></span>
+                  <span class="text-gray-600 dark:text-gray-300">1000-1500: Moderate</span>
+                </div>
+                <div class="flex items-center gap-2">
+                  <span class="w-3 h-3 rounded-full bg-red-500"></span>
+                  <span class="text-gray-600 dark:text-gray-300">1500+: Poor</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+    <!-- ==================== END REAL-TIME CO2 MONITORING ==================== -->
+
+    <section id="calculator" class="pt-6">
+      <div class="bg-white dark:bg-gray-800 rounded-2xl p-6 shadow">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xl font-semibold">Personal Carbon Footprint</h2>
+          <div class="text-sm text-gray-500">Quick baseline + tips</div>
+        </div>
+
+        <div class="mt-6 grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <form id="fp-form" class="col-span-2 space-y-4">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <label class="block">
+                <div class="text-xs text-gray-500 mb-1">Car km per week: <span id="fp-car-kms-val" class="font-bold text-green-600">50</span> km</div>
+                <input id="fp-car-kms" type="range" min="0" max="1000" value="50" class="w-full"/>
+              </label>
+              <label class="block">
+                <div class="text-xs text-gray-500 mb-1">Flight hours per year: <span id="fp-flights-val" class="font-bold text-green-600">0</span> hrs</div>
+                <input id="fp-flights" type="range" min="0" max="200" value="0" class="w-full"/>
+              </label>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <label class="block">
+                <div class="text-xs text-gray-500 mb-1">Monthly electricity bill: ₹<span id="fp-electricity-val" class="font-bold text-green-600">1500</span></div>
+                <input id="fp-electricity" type="range" min="0" max="20000" value="1500" step="100" class="w-full"/>
+              </label>
+              <label class="block">
+                <div class="text-xs text-gray-500 mb-1">Shopping / month: ₹<span id="fp-shopping-val" class="font-bold text-green-600">5000</span></div>
+                <input id="fp-shopping" type="range" min="0" max="100000" value="5000" step="500" class="w-full"/>
+              </label>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
+              <label class="block"><div class="text-xs text-gray-500">Diet</div>
+                <select id="fp-diet" class="w-full p-2 rounded-lg bg-gray-50 dark:bg-gray-800 border">
+                  <option value="meat-medium" selected>Medium Meat</option>
+                  <option value="meat-high">High Meat</option>
+                  <option value="meat-low">Low Meat</option>
+                  <option value="vegetarian">Vegetarian</option>
+                  <option value="vegan">Vegan</option>
+                </select>
+              </label>
+              <div class="text-right">
+                <button id="fp-calc" class="bg-green-600 text-white px-4 py-2 rounded-md">Calculate</button>
+              </div>
+            </div>
+            <div id="fp-tips" class="mt-2 text-sm text-gray-600 dark:text-gray-300"></div>
+          </form>
+
+          <div class="col-span-1">
+            <div class="p-4 bg-white dark:bg-gray-900 rounded-lg border shadow-sm">
+              <div class="text-xs text-gray-400">Estimated Annual Footprint</div>
+              <div class="mt-2 text-4xl font-bold" id="fp-total">—</div>
+              <div class="mt-3">
+                <canvas id="fp-chart" height="200"></canvas>
+              </div>
+              <div class="mt-3 text-xs text-gray-500">Comparison: India Avg ~2 t CO₂e / yr</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="travel" class="pt-6">
+      <div class="bg-white dark:bg-gray-800 rounded-2xl p-6 shadow">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xl font-semibold">Travel Planner & Forecast</h2>
+          <div class="text-sm text-gray-500">Multi-leg planning · Monthly forecasting</div>
+        </div>
+        <div class="mt-6 grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div class="col-span-2 p-4 bg-white dark:bg-gray-900 rounded-lg border shadow-sm">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div>
+                <label class="text-xs text-gray-500">Origin</label>
+                <select id="t-origin" class="w-full p-2 rounded-md bg-gray-50 dark:bg-gray-800 border">
+                  <option>Jaipur</option><option>Delhi</option><option>Mumbai</option><option>Bengaluru</option><option>Udaipur</option>
+                </select>
+              </div>
+              <div>
+                <label class="text-xs text-gray-500">Destination</label>
+                <select id="t-dest" class="w-full p-2 rounded-md bg-gray-50 dark:bg-gray-800 border">
+                  <option>Mumbai</option><option>Jaipur</option><option>Delhi</option><option>Udaipur</option><option>Bengaluru</option>
+                </select>
+              </div>
+              <div>
+                <label class="text-xs text-gray-500">Mode</label>
+                <select id="t-mode" class="w-full p-2 rounded-md bg-gray-50 dark:bg-gray-800 border">
+                  <option value="flight">Flight</option><option value="train">Train</option><option value="car">Car</option><option value="bus">Bus</option>
+                </select>
+              </div>
+              <div>
+                <label class="text-xs text-gray-500">Trips / month</label>
+                <input id="t-trips" type="number" min="1" value="1" class="w-full p-2 rounded-md bg-gray-50 dark:bg-gray-800 border"/>
+              </div>
+              <div>
+                <label class="text-xs text-gray-500">Round trip?</label>
+                <select id="t-round" class="w-full p-2 rounded-md bg-gray-50 dark:bg-gray-800 border">
+                  <option value="round">Round trip</option><option value="oneway">One-way</option>
+                </select>
+              </div>
+              <div>
+                <label class="text-xs text-gray-500">Months forecast</label>
+                <input id="t-months" type="number" min="1" max="12" value="6" class="w-full p-2 rounded-md bg-gray-50 dark:bg-gray-800 border"/>
+              </div>
+            </div>
+            <div class="mt-4 flex gap-3">
+              <button id="t-add" class="bg-green-600 text-white px-4 py-2 rounded-md">Add Leg</button>
+              <button id="t-clear" class="bg-gray-200 dark:bg-gray-700 px-4 py-2 rounded-md">Clear</button>
+            </div>
+            <div class="mt-6">
+              <div class="overflow-x-auto">
+                <table class="min-w-full text-sm" id="t-table">
+                  <thead><tr class="text-left text-xs text-gray-500"><th>Leg</th><th>Mode</th><th>km</th><th>kg CO₂e / trip</th><th>Actions</th></tr></thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+          <div class="p-4 bg-white dark:bg-gray-900 rounded-lg border shadow-sm">
+            <div class="text-xs text-gray-400">Plan Summary</div>
+            <div class="mt-2 text-2xl font-bold" id="t-total">0 kg</div>
+            <div class="mt-4">
+              <canvas id="t-chart" height="220"></canvas>
+            </div>
+            <div class="mt-4">
+              <h4 class="font-medium">Recommendations</h4>
+              <ul id="t-recs" class="list-disc pl-5 mt-2 text-sm"></ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="insights" class="pt-6">
+      <div class="bg-white dark:bg-gray-800 rounded-2xl p-6 shadow">
+        <h2 class="text-xl font-semibold">Insights & Equivalents</h2>
+        <div class="mt-4 grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div class="p-4 bg-white dark:bg-gray-900 rounded-lg border shadow-sm">
+            <div class="text-xs text-gray-400">Your forecast (6 months)</div>
+            <div id="ins-forecast" class="mt-2 font-bold text-2xl">0 kg</div>
+            <div class="text-xs text-gray-500 mt-1">Equivalent: <span id="ins-trees">0 trees</span> planted</div>
+          </div>
+          <div class="p-4 bg-white dark:bg-gray-900 rounded-lg border shadow-sm">
+            <div class="text-xs text-gray-400">Top contributor</div>
+            <div id="ins-top" class="mt-2 font-bold text-xl">—</div>
+          </div>
+          <div class="p-4 bg-white dark:bg-gray-900 rounded-lg border shadow-sm">
+            <div class="text-xs text-gray-400">Actionable tip</div>
+            <div id="ins-tip" class="mt-2">—</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="about" class="pt-6">
+      <div class="bg-white dark:bg-gray-800 rounded-2xl p-6 shadow">
+        <h2 class="text-xl font-semibold">About This Project</h2>
+        <p class="mt-2 text-sm text-gray-600">A Project-Based Learning demo that combines AQI tracking, a personal footprint calculator, a travel planner with forecasting, and recommendations. Built by the team at Manipal University Jaipur.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="text-center py-8 text-sm text-gray-500">
+    © 2025 Carbon Neutrality · Built by Sarthak Sajwan & team · <a href="#" class="text-green-600">GitHub</a>
+  </footer>
+
+  <!-- Loading overlay for AQI updates -->
+  <div id="aqi-loading-overlay" class="fixed inset-0 bg-black bg-opacity-30 flex items-center justify-center hidden z-50">
+    <div class="bg-white p-4 rounded-lg shadow-lg flex items-center gap-3">
+      <div class="animate-spin rounded-full h-6 w-6 border-4 border-green-500 border-t-transparent"></div>
+      <span class="text-sm font-medium">Updating AQI data...</span>
+    </div>
+  </div>
+
+  </div>
+
+<script type="module" src="../js/auth.js"></script>
+<script type="module">
+// Real-Time CO2 Monitor with MQTT Integration
+import { MQTTService } from '../js/mqtt-service.js';
+import { RealTimeMonitor } from '../js/real-time-monitor.js';
+import { config } from '../js/config.js';
+
+// Configuration from environment variables
+const MQTT_CONFIG = {
+  brokerUrl: config.mqtt.brokerUrl,
+  topic: config.mqtt.topic,
+  clientId: 'co2-dashboard-' + Math.random().toString(16).slice(2, 10)
+};
+
+let mqttService = null;
+let monitor = null;
+let simulationInterval = null;
+let isSimulationMode = false;
+
+// Initialize Real-Time Monitor with MQTT
+async function initializeMonitor() {
+  console.log('🚀 Initializing Real-Time CO2 Monitor with MQTT...');
+  
+  // Create monitor instance
+  monitor = new RealTimeMonitor('co2-chart', MQTT_CONFIG.topic);
+  
+  // Make available globally for debugging
+  window.realTimeMonitor = monitor;
+  
+  // Initialize the chart
+  monitor.init();
+  
+  // Try to connect to MQTT broker
+  try {
+    mqttService = new MQTTService(MQTT_CONFIG.brokerUrl, MQTT_CONFIG.clientId);
+    
+    // Set up event listeners
+    mqttService.on('message', (topic, message) => {
+      console.log('📨 MQTT message received:', message);
+      monitor.handleData(message);
+    });
+    
+    mqttService.on('status', (status) => {
+      console.log('🔌 MQTT status:', status);
+      if (status.connected) {
+        monitor.updateStatus('connected', 'Connected to MQTT Broker');
+        isSimulationMode = false;
+        stopSimulation();
+      } else {
+        monitor.updateStatus('disconnected', status.message || 'Disconnected');
+        if (!isSimulationMode) {
+          console.log('⚠️ MQTT connection failed, starting simulation mode...');
+          startSimulation();
+        }
+      }
+    });
+    
+    // Connect to MQTT broker
+    await mqttService.connect();
+    
+    // Subscribe to CO2 sensor topic
+    await mqttService.subscribe(MQTT_CONFIG.topic);
+    
+    console.log('✅ Connected to MQTT broker!');
+    
+  } catch (error) {
+    console.warn('⚠️ MQTT connection failed:', error.message);
+    console.log('🎬 Starting simulation mode...');
+    startSimulation();
+  }
+}
+
+// Simulation mode (fallback when MQTT broker is not available)
+function startSimulation() {
+  if (simulationInterval) return; // Already running
+  
+  isSimulationMode = true;
+  monitor.updateStatus('disconnected', 'Simulation Mode (MQTT Offline)');
+  
+  let baseCO2 = 600;
+  let direction = 1;
+  
+  simulationInterval = setInterval(() => {
+    const variation = Math.random() * 50 - 25;
+    baseCO2 += (direction * 5) + variation;
+    
+    if (baseCO2 > 1200) direction = -1;
+    if (baseCO2 < 500) direction = 1;
+    
+    const co2 = Math.max(400, Math.min(2000, Math.round(baseCO2)));
+    
+    const data = {
+      co2: co2,
+      status: 'OK',
+      timestamp: new Date().toISOString(),
+      sensor: 'MH-Z19 (Simulated)'
+    };
+    
+    monitor.handleData(data);
+  }, 2000);
+  
+  console.log('✅ Simulation active! Updates every 2 seconds.');
+}
+
+function stopSimulation() {
+  if (simulationInterval) {
+    clearInterval(simulationInterval);
+    simulationInterval = null;
+    isSimulationMode = false;
+    console.log('⏹️ Simulation stopped');
+  }
+}
+
+// Start when DOM is ready
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initializeMonitor);
+} else {
+  initializeMonitor();
+}
+</script>
+<script src="../app.js"></script>
+</body>
+</html>
